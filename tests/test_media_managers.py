@@ -28,6 +28,7 @@ class FakeTorrentServer(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        type(self).last_cookie = self.headers.get("Cookie", "")
         path = urllib.parse.urlsplit(self.path)
         if path.path == "/api/v2/app/version":
             return self._send(b"5.1.2", "text/plain")
@@ -74,9 +75,12 @@ class FakeTorrentServer(BaseHTTPRequestHandler):
                 return
             self.send_response(200)
             self.send_header("Content-Type", "text/plain")
-            self.send_header("Set-Cookie", "QBT_SID=legacy-session; Path=/")
+            username = data.get("username", [""])[0]
+            if username != "no-cookie":
+                cookie_name = {"hydranos": "SID", "wrong-cookie": "XSID", "refused": "SID"}.get(username, "QBT_SID")
+                self.send_header("Set-Cookie", f"{cookie_name}=legacy-session; Path=/")
             self.end_headers()
-            self.wfile.write(b"Ok.")
+            self.wfile.write(b"Fails." if username == "refused" else b"Ok.")
             return
         if self.path == "/api/v2/torrents/delete":
             self.deleted.append(data)
@@ -139,6 +143,19 @@ class TorrentClientsTest(unittest.TestCase):
         client = QBittorrentClient(self.base_url, "modern", "password")
         result = client.test()
         self.assertEqual(result["version"], "5.1.2")
+
+    def test_qbittorrent_accepts_hydranos_sid_session(self):
+        client = QBittorrentClient(self.base_url, "hydranos", "password")
+        self.assertEqual(client.test()["version"], "5.1.2")
+        self.assertEqual(client._json("/api/v2/torrents/info")[0]["hash"], "abc123")
+        self.assertIn("SID=legacy-session", FakeTorrentServer.last_cookie)
+
+    def test_qbittorrent_requires_session_and_success_response(self):
+        for username in ("no-cookie", "wrong-cookie", "refused"):
+            with self.subTest(username=username):
+                client = QBittorrentClient(self.base_url, username, "password")
+                with self.assertRaises(TorrentClientError):
+                    client.login()
 
     def test_qbit_file_completion_uses_each_file_not_torrent_progress(self):
         client = QBittorrentClient(self.base_url)
