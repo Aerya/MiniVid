@@ -76,8 +76,8 @@ class QBittorrentClient(_HttpClient):
         )
         response_text = payload.decode("utf-8", "replace").strip()
         # qBittorrent 5 peut répondre 204 sans corps, tandis que les versions
-        # précédentes répondent 200 avec « Ok. ». Le cookie confirme la session.
-        has_session = any(cookie.name.startswith("QBT_SID") and cookie.value for cookie in self.cookies)
+        # précédentes et Hydranos répondent 200 avec « Ok. ». Le cookie confirme la session.
+        has_session = any((cookie.name == "SID" or cookie.name.startswith("QBT_SID")) and cookie.value for cookie in self.cookies)
         if not has_session or not (status == 204 or (status == 200 and response_text == "Ok.")):
             raise TorrentClientError("Authentification qBittorrent refusée")
 
